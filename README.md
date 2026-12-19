@@ -21,6 +21,8 @@ Gōrudo is a **Manifest V3 Chrome extension** that blocks distracting websites a
 
 ### 🛡️ Smart Website Blocking
 - Block any site by domain — blocked during focus time, unlocked during breaks
+- **Today-only blocks**: temporarily block a site until local midnight. Matching remembered sites show an inline completion after two characters; press Tab to complete and add it, or use the arrow to browse block history from newest to oldest
+- Clear remembered temporary-site history in Settings; sites already blocked today or in Focus Saboteurs are explained in the popup without being treated as errors
 - Organize blocked sites into **categories** (Social, Video, News, Sports, Games, Shopping…)
 - **Whitelist exceptions**: allow specific subdomains even when the parent domain is blocked (e.g. `music.youtube.com` when `youtube.com` is blocked)
 - **No-Go Zone**: a permanent list that is *never* unlocked, even during breaks — removing a site from it requires a 15-minute wait to prevent impulsive decisions
@@ -69,19 +71,21 @@ You can also add your own words, bulk-import via CSV, and create fully custom di
 Header        ← Status, active break controls, snooze buttons
 ──────────────
 Previous Goals ← Triage yesterday's unfinished goals (re-add / backlog / dismiss)
-Today's Goals  ← Add, reorder, complete, archive to backlog
-📦 Backlog     (collapsible) ← Set-aside goals; re-add or release
+Today's Goals  ← Add, reorder, complete; 📥 Older Goals below
 Today's Timeline ← Visual log of breaks & completions (◀ ▶ browse up to 7 days)
 Blocks Today  ← Stats + top blocked sites
 Take a Break  ← Cooldown timer / break flow
+Temporary site ← Block until local midnight; inline autocomplete and chronological history via ▼
 ──────────────
-Focus Saboteurs      (collapsible) ← Blocked sites by category
+Focus Saboteurs      (collapsible) ← Today-only sites, then blocked sites by category
 Discipline Exemptions (collapsible) ← Always-allowed whitelist
 NO-GO ZONE           (collapsible) ← Never-unlocked sites
 ──────────────
-Settings      ← Break/cooldown durations, challenge type, language, redirect
+Settings      (collapsible) ← Break/cooldown durations, challenge type, language, redirect, clear temporary-site history
                Advanced Dictionary (collapsible)
 ```
+
+**Older Goals** is a collapsed list directly below today's goals, marked with the 📥 icon used for sending goals to the backlog.
 
 ---
 
@@ -199,7 +203,7 @@ Gōrudo is not about punishment or hard restrictions. It's about three things:
 
 ### v1.4.3
 - **Persistent boost**: the 🚀 button now toggles a lasting `boosted` state on a goal — boosted tasks float to the top of the incomplete list and show a soft blue tint, lighter than the button itself; clicking 🚀 again removes the boost
-- **Backlog count**: the 📦 Backlog section header now shows the number of items in parentheses (e.g. *"📦 Backlog (3)"*) at a glance without expanding
+- **Older Goals count**: the 📥 Older Goals header shows the number of set-aside items in parentheses (e.g. *"📥 Older Goals (3)"*) at a glance without expanding
 - **Cleaner past timelines**: "task removed" events are hidden when browsing past days — only completions and breaks are shown, reducing noise in historical views
 
 ### v1.4.1
@@ -209,7 +213,7 @@ Gōrudo is not about punishment or hard restrictions. It's about three things:
 - **Stable nav layout**: the ◀ ▶ buttons and timeline header are now fixed-width and fixed-height, so nothing shifts horizontally or vertically when navigating between days
 
 ### v1.4
-- **Backlog moved up front**: the 📦 Backlog now sits directly under Today's Goals (collapsed by default, expands on click) instead of being buried at the bottom of the popup — set-aside goals are now one glance away
+- **Older Goals moved up front**: the 📥 Older Goals list sits below today's goals (collapsed by default, expands on click) — set-aside goals are one glance away
 - **Archive bug fix**: sending a goal to the backlog (📥) no longer leaves a stray copy in the "Previous Goals" triage section — the goal now lands cleanly in the Backlog only
 - **Previous Goals batch triage**: three new one-click actions on the Previous Goals section — ♻️ Re-add all, 📥 All to backlog, ✕ Dismiss all — so morning clean-up is one decision, not a per-goal chore
 - **Timeline day navigation**: ◀ ▶ arrows let you browse up to 7 days of past timelines directly in the popup; past days are read-only

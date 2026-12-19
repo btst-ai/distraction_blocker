@@ -152,6 +152,9 @@ let state = {
   snoozeLimit: 2,
   snoozeCount: 0,
   dailyGoals: [],
+  todayOnlyBlockedSites: [],
+  todayOnlyBlockedSitesDate: new Date().toDateString(),
+  rememberedTodayOnlySites: [],
   previousDayGoals: [],
   showPreviousGoals: false,
   lastGoalDate: null,
@@ -296,6 +299,40 @@ function normalizeDomain(domain) {
     return 'gmail.com';
   }
   return normalized;
+}
+
+function getTodayOnlyBlockedSites() {
+  if (state.todayOnlyBlockedSitesDate !== new Date().toDateString()) return [];
+  return Array.isArray(state.todayOnlyBlockedSites) ? state.todayOnlyBlockedSites : [];
+}
+
+function normalizeRememberedTodayOnlySites(sites) {
+  if (!Array.isArray(sites)) return [];
+  return sites.map((entry, index) => {
+    if (typeof entry === 'string') {
+      return { domain: normalizeDomain(entry), blockedAt: index };
+    }
+    if (!entry || typeof entry.domain !== 'string') return null;
+    return {
+      domain: normalizeDomain(entry.domain),
+      blockedAt: Number(entry.blockedAt) || 0
+    };
+  }).filter(Boolean);
+}
+
+function getSitesInCategory(category) {
+  if (category === 'Today only') return getTodayOnlyBlockedSites();
+  return Object.entries(state.siteCategories || {})
+    .filter(([, siteCategory]) => siteCategory === category)
+    .map(([domain]) => domain);
+}
+
+function getSiteCategory(domain) {
+  const normalizedDomain = normalizeDomain(domain);
+  if (getTodayOnlyBlockedSites().some(site => normalizeDomain(site) === normalizedDomain)) {
+    return 'Today only';
+  }
+  return state.siteCategories?.[normalizedDomain] || state.siteCategories?.[domain] || 'Other';
 }
 
 // Extract domain from URL (handles full URLs and domain strings)
@@ -593,6 +630,12 @@ function initializeState() {
     // Merge: prioritize saved values over defaults
     // IMPORTANT: Preserve all saved state properties, especially dailyGoals and todayTimeline
     state = { ...state, ...savedState };
+
+    if (!Array.isArray(state.todayOnlyBlockedSites)) state.todayOnlyBlockedSites = [];
+    state.rememberedTodayOnlySites = normalizeRememberedTodayOnlySites(state.rememberedTodayOnlySites);
+    if (!state.todayOnlyBlockedSitesDate) {
+      state.todayOnlyBlockedSitesDate = new Date().toDateString();
+    }
     
     // Ensure critical state properties are preserved (don't let defaults overwrite saved values)
     if (savedState.dailyGoals !== undefined) {
@@ -755,6 +798,11 @@ function pushToBacklog(text, dateStr) {
 // Check if it's a new day (reset goals)
 function checkNewDay() {
   const today = new Date().toDateString();
+  const resetTodayOnlySites = state.todayOnlyBlockedSitesDate !== today;
+  if (resetTodayOnlySites) {
+    state.todayOnlyBlockedSites = [];
+    state.todayOnlyBlockedSitesDate = today;
+  }
   
   // Safety check: if lastGoalDate is missing but we have goals/timeline, preserve them
   if (!state.lastGoalDate) {
@@ -827,6 +875,7 @@ function checkNewDay() {
     if (!state.previousDayGoals) state.previousDayGoals = [];
     if (!Array.isArray(state.backlog)) state.backlog = [];
     if (!state.timelineHistory || typeof state.timelineHistory !== 'object') state.timelineHistory = {};
+    if (resetTodayOnlySites) saveState();
   }
 }
 
@@ -858,11 +907,7 @@ async function startBreak(customDuration = null, unlockCategories = null, unlock
       const sites = new Set();
       
       unlockCategories.forEach(category => {
-        Object.entries(state.siteCategories).forEach(([domain, cat]) => {
-          if (cat === category) {
-            sites.add(domain);
-          }
-        });
+        getSitesInCategory(category).forEach(domain => sites.add(domain));
       });
       
       state.breakWhitelist = Array.from(sites);
@@ -1187,6 +1232,11 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
 
   initializeState().then(async () => {
     if (request.action === 'getState') {
+      if (state.todayOnlyBlockedSitesDate !== new Date().toDateString()) {
+        state.todayOnlyBlockedSites = [];
+        state.todayOnlyBlockedSitesDate = new Date().toDateString();
+        saveState();
+      }
       sendResponse({ state, isFirstBreak: !state.hasSetGoalsToday });
       return;
   
@@ -1382,6 +1432,64 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
     } else {
       sendResponse({ success: false, error: 'Site not found' });
     }
+
+  } else if (request.action === 'addTodayOnlyBlockedSite') {
+    if (typeof request.pattern !== 'string' || !request.pattern.trim()) {
+      sendResponse({
+        success: false,
+        status: 'invalid-input',
+        message: 'Enter a site domain to block.'
+      });
+      return;
+    }
+
+    const domain = normalizeDomain(request.pattern.trim());
+    const todayOnlySites = getTodayOnlyBlockedSites();
+    const isPermanentlyBlocked = state.blockedSites.some(site => normalizeDomain(site) === domain);
+
+    if (isPermanentlyBlocked) {
+      sendResponse({
+        success: true,
+        added: false,
+        status: 'already-permanently-blocked',
+        message: 'This site is already in Focus Saboteurs.'
+      });
+    } else if (todayOnlySites.some(site => normalizeDomain(site) === domain)) {
+      sendResponse({
+        success: true,
+        added: false,
+        status: 'already-blocked-today',
+        message: 'This site is already blocked today.'
+      });
+    } else {
+      state.todayOnlyBlockedSites = [...todayOnlySites, domain];
+      state.todayOnlyBlockedSitesDate = new Date().toDateString();
+      const history = normalizeRememberedTodayOnlySites(state.rememberedTodayOnlySites);
+      const previousEntryIndex = history.findIndex(site => site.domain === domain);
+      if (previousEntryIndex >= 0) history.splice(previousEntryIndex, 1);
+      history.unshift({ domain, blockedAt: Date.now() });
+      state.rememberedTodayOnlySites = history;
+      saveState();
+      sendResponse({ success: true, added: true, status: 'added' });
+    }
+
+  } else if (request.action === 'removeTodayOnlyBlockedSite') {
+    const domainToRemove = normalizeDomain(request.domain);
+    const todayOnlySites = getTodayOnlyBlockedSites();
+    const remainingSites = todayOnlySites.filter(site => normalizeDomain(site) !== domainToRemove);
+    if (remainingSites.length !== todayOnlySites.length) {
+      state.todayOnlyBlockedSites = remainingSites;
+      state.todayOnlyBlockedSitesDate = new Date().toDateString();
+      saveState();
+      sendResponse({ success: true });
+    } else {
+      sendResponse({ success: false, error: 'Today-only site not found' });
+    }
+
+  } else if (request.action === 'resetTodayOnlyBlockedSites') {
+    state.rememberedTodayOnlySites = [];
+    saveState();
+    sendResponse({ success: true });
 
   } else if (request.action === 'updateSiteCategory') {
     const domain = request.domain;
@@ -1950,14 +2058,12 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
 
   } else if (request.action === 'addCategoryToBreakWhitelist') {
     const category = request.category;
-    if (!state.siteCategories) {
+    if (!state.siteCategories && category !== 'Today only') {
       sendResponse({ success: false, error: 'No categories defined' });
       return;
     }
     
-    const sitesInCat = Object.entries(state.siteCategories)
-      .filter(([domain, cat]) => cat === category)
-      .map(([domain]) => domain);
+    const sitesInCat = getSitesInCategory(category);
       
     if (sitesInCat.length === 0) {
       sendResponse({ success: false, error: 'Empty category' });
@@ -1986,15 +2092,13 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
 
   } else if (request.action === 'removeCategoryFromBreakWhitelist') {
     const category = request.category;
-    if (!state.siteCategories) {
+    if (!state.siteCategories && category !== 'Today only') {
       sendResponse({ success: false, error: 'No categories defined' });
       return;
     }
     
     // Find all sites in this category that are currently in the break whitelist
-    const sitesInCat = Object.entries(state.siteCategories)
-      .filter(([domain, cat]) => cat === category)
-      .map(([domain]) => normalizeDomain(domain));
+    const sitesInCat = getSitesInCategory(category).map(domain => normalizeDomain(domain));
       
     if (sitesInCat.length === 0) {
       // If no sites found in map, maybe the category name is wrong or no sites match
@@ -2003,14 +2107,14 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
       if (state.breakWhitelist.length === 0) {
         // "Removing" a category from "All Allowed" means we want to BLOCK this category
         // So we add all OTHER blocked sites to the whitelist
-        const allBlockedSites = state.blockedSites || [];
+        const allBlockedSites = [...(state.blockedSites || []), ...getTodayOnlyBlockedSites()];
         
         // Sites to KEEP in whitelist (everything NOT in this category)
         const sitesToWhitelist = allBlockedSites
           .map(site => normalizeDomain(site))
           .filter(site => {
             // Check if site is in the category being removed
-            const siteCat = state.siteCategories[site] || 'Other';
+            const siteCat = getSiteCategory(site);
             return siteCat !== category;
           });
           
@@ -2030,7 +2134,7 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
       // Whitelist empty = All Allowed.
       // User wants to remove (block) this category.
       // Add all blocked sites EXCEPT those in this category to the whitelist.
-      const allBlockedSites = state.blockedSites || [];
+      const allBlockedSites = [...(state.blockedSites || []), ...getTodayOnlyBlockedSites()];
       
       const sitesToWhitelist = allBlockedSites
         .map(site => normalizeDomain(site))
@@ -2136,7 +2240,8 @@ async function checkAndBlockUrl(url, tabId, source) {
   
   // Check if URL contains any blocked domain (with normalization)
   // Hardcoded rule: gmail.com and mail.google.com are equivalent
-  const isBlocked = state.blockedSites.some(domain => {
+  const todayOnlySites = getTodayOnlyBlockedSites();
+  const isBlocked = [...state.blockedSites, ...todayOnlySites].some(domain => {
     return urlMatchesDomain(urlLower, domain);
   });
   
@@ -2164,7 +2269,7 @@ async function checkAndBlockUrl(url, tabId, source) {
     
     // If not in NoGo List, check blockedSites
     if (!blockedDomain) {
-      blockedDomain = state.blockedSites.find(domain => {
+      blockedDomain = [...state.blockedSites, ...todayOnlySites].find(domain => {
         return urlMatchesDomain(urlLower, domain);
       });
     }

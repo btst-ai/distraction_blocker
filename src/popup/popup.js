@@ -111,6 +111,7 @@ function updateUI() {
     updatePreviousGoals();
     updateGoalsList();
     updateBacklog();
+    updateTodayOnlySiteAutocomplete();
     updateTimeline();
     updateBlockStats();
     updateSitesList();
@@ -421,12 +422,12 @@ function updateBacklog() {
   if (backlogHeader) {
     const collapseIcon = backlogHeader.querySelector('.collapse-icon');
     const count = backlog.length;
-    backlogHeader.textContent = ` 📦 Backlog${count > 0 ? ` (${count})` : ''}`;
+    backlogHeader.textContent = ` 📥 Older Goals${count > 0 ? ` (${count})` : ''}`;
     if (collapseIcon) backlogHeader.prepend(collapseIcon);
   }
 
   if (backlog.length === 0) {
-    backlogList.innerHTML = '<div class="empty-state">Backlog is empty. Nice and clear! ✨</div>';
+    backlogList.innerHTML = '<div class="empty-state">No older goals. Nice and clear! ✨</div>';
     return;
   }
 
@@ -791,13 +792,15 @@ function updateBreakWhitelistControls(force = false) {
   }
   
   const breakWhitelist = (currentState.breakWhitelist || []).map(site => normalizeDomain(site));
-  const blockedSites = (currentState.blockedSites || []).map(site => normalizeDomain(site));
+  const todayOnlySites = getCurrentTodayOnlySites();
+  const blockedSites = [...(currentState.blockedSites || []), ...todayOnlySites].map(site => normalizeDomain(site));
   const siteCategories = currentState.siteCategories || {};
   
   // Check if state has actually changed to avoid unnecessary updates
   const currentStateKey = JSON.stringify({
     breakWhitelist: [...breakWhitelist].sort(),
     blockedSites: [...blockedSites].sort(),
+    todayOnlySites: [...todayOnlySites].sort(),
     unlockAll: currentState.unlockAll
   });
   
@@ -816,7 +819,7 @@ function updateBreakWhitelistControls(force = false) {
   const uniqueSites = [...new Set(blockedSites)];
   
   uniqueSites.forEach(site => {
-    const cat = siteCategories[site] || 'Other';
+    const cat = getCurrentSiteCategory(site) || siteCategories[site] || 'Other';
     if (!categories[cat]) categories[cat] = 0;
     categories[cat]++;
   });
@@ -841,7 +844,7 @@ function updateBreakWhitelistControls(force = false) {
       isChecked = true;
     } else {
       // Find all sites in this category
-      const sitesInCat = uniqueSites.filter(site => (siteCategories[site] || 'Other') === cat);
+      const sitesInCat = uniqueSites.filter(site => getCurrentSiteCategory(site) === cat);
       // Check if they are all in whitelist
       if (sitesInCat.length > 0) {
         isChecked = sitesInCat.every(site => breakWhitelist.includes(site));
@@ -955,7 +958,10 @@ function updateSitesList() {
   // 2. Check for state changes
   const newStateSignature = JSON.stringify({
     sites: currentState.blockedSites ? [...currentState.blockedSites].sort() : [],
-    categories: currentState.siteCategories || {}
+    categories: currentState.siteCategories || {},
+    todayOnlySites: getCurrentTodayOnlySites().sort(),
+    rememberedTodayOnlySites: currentState.rememberedTodayOnlySites || [],
+    todayOnlySitesDate: currentState.todayOnlyBlockedSitesDate
   });
 
   if (lastSitesListState === newStateSignature) {
@@ -963,14 +969,20 @@ function updateSitesList() {
   }
   lastSitesListState = newStateSignature;
   
-  if (!currentState.blockedSites || currentState.blockedSites.length === 0) {
+  const todayOnlySites = getCurrentTodayOnlySites();
+  const resetTodayOnlySitesBtn = document.getElementById('resetTodayOnlySitesBtn');
+  if (resetTodayOnlySitesBtn) {
+    resetTodayOnlySitesBtn.disabled = getRememberedTodayOnlySites().length === 0;
+  }
+
+  if ((!currentState.blockedSites || currentState.blockedSites.length === 0) && todayOnlySites.length === 0) {
     console.log('ℹ️ No blocked sites to display');
     sitesList.innerHTML = '<div class="empty-state">No sites blocked</div>';
     return;
   }
   
   // Normalize and deduplicate sites (mail.google.com -> gmail.com)
-  const normalizedSites = currentState.blockedSites
+  const normalizedSites = (currentState.blockedSites || [])
     .map(site => normalizeDomain(site))
     .filter((site, idx, arr) => arr.indexOf(site) === idx); // Remove duplicates
   
@@ -988,6 +1000,25 @@ function updateSitesList() {
   
   // Build HTML
   let html = '';
+
+  if (todayOnlySites.length > 0) {
+    const sortedTodayOnlySites = [...todayOnlySites].sort();
+    html += `
+      <div class="category-header">
+        <span class="category-icon">📁</span>
+        <span class="category-name">Today only</span>
+        <span class="category-count">(${sortedTodayOnlySites.length})</span>
+      </div>
+      <div class="category-sites-static">
+        ${sortedTodayOnlySites.map((site, index) => `
+          <div class="item">
+            <span class="site-text">${escapeHtml(site)}</span>
+            <button class="btn-remove" data-today-only-site-index="${index}">Remove</button>
+          </div>
+        `).join('')}
+      </div>
+    `;
+  }
   
   // Sort categories (Other last)
   const catKeys = Object.keys(categories).sort((a, b) => {
@@ -1083,6 +1114,25 @@ function updateSitesList() {
       await removeSite(site);
     });
   });
+
+  document.querySelectorAll('[data-today-only-site-index]').forEach(btn => {
+    btn.addEventListener('click', async () => {
+      const siteIndex = Number(btn.dataset.todayOnlySiteIndex);
+      const site = [...todayOnlySites].sort()[siteIndex];
+      if (site) await removeTodayOnlySite(site);
+    });
+  });
+}
+
+function getCurrentTodayOnlySites() {
+  if (currentState?.todayOnlyBlockedSitesDate !== new Date().toDateString()) return [];
+  return [...new Set((currentState?.todayOnlyBlockedSites || []).map(site => normalizeDomain(site)))];
+}
+
+function getCurrentSiteCategory(site) {
+  const normalizedSite = normalizeDomain(site);
+  if (getCurrentTodayOnlySites().includes(normalizedSite)) return 'Today only';
+  return currentState?.siteCategories?.[normalizedSite] || currentState?.siteCategories?.[site] || 'Other';
 }
 
 // Update whitelist list
@@ -2638,6 +2688,150 @@ async function removeSite(domain) {
   }
 }
 
+async function addTodayOnlySite() {
+  const input = document.getElementById('newTodayOnlySiteInput');
+  const message = document.getElementById('todayOnlySiteMessage');
+  const setMessage = (text, isError = false) => {
+    if (!message) return;
+    message.textContent = text;
+    message.classList.toggle('is-error', isError);
+  };
+  let site = input.value.trim().toLowerCase();
+  if (!site) return;
+
+  site = site.replace(/^https?:\/\//, '').replace(/^www\./, '').replace(/\/.*$/, '');
+  if (!site) {
+    setMessage('Please enter a valid domain (e.g., youtube.com)', true);
+    return;
+  }
+
+  try {
+    const response = await chrome.runtime.sendMessage({
+      action: 'addTodayOnlyBlockedSite',
+      pattern: site
+    });
+
+    if (response?.success && response.added) {
+      input.value = '';
+      setMessage('');
+      await loadState();
+    } else if (response?.status === 'already-permanently-blocked' ||
+               response?.status === 'already-blocked-today') {
+      setMessage(response.message);
+    } else if (response?.status === 'invalid-input') {
+      setMessage(response.message, true);
+    } else {
+      setMessage(response?.message || response?.error || 'Could not block this site. Please try again.', true);
+      console.error('❌ Unexpected response while adding today-only blocked site:', response);
+    }
+  } catch (error) {
+    console.error('❌ Error adding today-only blocked site:', error);
+    setMessage('Could not block site. Please try again.', true);
+  }
+}
+
+async function removeTodayOnlySite(domain) {
+  try {
+    const response = await chrome.runtime.sendMessage({
+      action: 'removeTodayOnlyBlockedSite',
+      domain
+    });
+    if (response?.success) {
+      await loadState();
+    } else {
+      console.error('❌ Failed to remove today-only blocked site:', response);
+    }
+  } catch (error) {
+    console.error('❌ Error removing today-only blocked site:', error);
+  }
+}
+
+async function clearTodayOnlySiteHistory() {
+  try {
+    const response = await chrome.runtime.sendMessage({ action: 'resetTodayOnlyBlockedSites' });
+    if (response?.success) {
+      await loadState();
+    } else {
+      console.error('❌ Failed to reset today-only blocked sites:', response);
+    }
+  } catch (error) {
+    console.error('❌ Error resetting today-only blocked sites:', error);
+  }
+}
+
+function getRememberedTodayOnlySites() {
+  const entries = currentState?.rememberedTodayOnlySites || [];
+  const normalized = entries.map((entry, index) => {
+    if (typeof entry === 'string') {
+      return { domain: normalizeDomain(entry), blockedAt: index };
+    }
+    if (!entry || typeof entry.domain !== 'string') return null;
+    return {
+      domain: normalizeDomain(entry.domain),
+      blockedAt: Number(entry.blockedAt) || 0
+    };
+  }).filter(Boolean);
+
+  const seen = new Set();
+  return normalized
+    .sort((a, b) => b.blockedAt - a.blockedAt)
+    .filter(entry => {
+      if (seen.has(entry.domain)) return false;
+      seen.add(entry.domain);
+      return true;
+    });
+}
+
+function updateTodayOnlySiteAutocomplete(showHistory = false) {
+  const input = document.getElementById('newTodayOnlySiteInput');
+  const ghost = document.getElementById('todayOnlySiteGhost');
+  const datalist = document.getElementById('todayOnlySiteSuggestions');
+  const historyButton = document.getElementById('todayOnlySiteHistoryBtn');
+  if (!input || !ghost || !datalist) return;
+
+  const query = input.value.trim().toLowerCase();
+  const history = getRememberedTodayOnlySites();
+  const matchingSites = query.length >= 2
+    ? history.filter(entry => entry.domain.startsWith(query))
+    : [];
+  const completion = matchingSites[0]?.domain || '';
+
+  ghost.replaceChildren();
+  input.classList.toggle('has-completion', Boolean(completion && completion.length > query.length));
+  if (completion && completion.length > query.length) {
+    const prefix = document.createElement('span');
+    prefix.textContent = input.value.trim();
+    const suffix = document.createElement('span');
+    suffix.className = 'today-only-site-ghost-suffix';
+    suffix.textContent = completion.slice(query.length);
+    ghost.append(prefix, suffix);
+  }
+
+  const sitesToShow = showHistory
+    ? history
+    : matchingSites;
+  datalist.replaceChildren();
+  sitesToShow.forEach(entry => {
+    const option = document.createElement('button');
+    option.type = 'button';
+    option.className = 'today-only-site-suggestion';
+    option.setAttribute('role', 'option');
+    option.textContent = entry.domain;
+    option.addEventListener('mousedown', event => event.preventDefault());
+    option.addEventListener('click', () => {
+      input.value = entry.domain;
+      updateTodayOnlySiteAutocomplete();
+      datalist.hidden = true;
+      historyButton?.setAttribute('aria-expanded', 'false');
+      input.focus();
+    });
+    datalist.appendChild(option);
+  });
+
+  datalist.hidden = sitesToShow.length === 0;
+  if (historyButton) historyButton.setAttribute('aria-expanded', String(!datalist.hidden));
+}
+
 // Add whitelisted site
 async function addWhitelistedSite() {
   const input = document.getElementById('newWhitelistInput');
@@ -3768,13 +3962,13 @@ function updateBreakCategoryList() {
   // Get categories and counts
   const categories = {};
   const siteCategories = currentState.siteCategories || {};
-  const blockedSites = currentState.blockedSites || [];
+  const blockedSites = [...(currentState.blockedSites || []), ...getCurrentTodayOnlySites()];
   
   // Filter out duplicates
   const uniqueSites = [...new Set(blockedSites.map(site => normalizeDomain(site)))];
   
   uniqueSites.forEach(site => {
-    const cat = siteCategories[site] || 'Other';
+    const cat = getCurrentSiteCategory(site) || siteCategories[site] || 'Other';
     if (!categories[cat]) categories[cat] = 0;
     categories[cat]++;
   });
@@ -4099,6 +4293,73 @@ if (newSiteInput) {
   });
 }
 
+const addTodayOnlySiteBtn = document.getElementById('addTodayOnlySiteBtn');
+if (addTodayOnlySiteBtn) {
+  addTodayOnlySiteBtn.addEventListener('click', () => {
+    addTodayOnlySite().catch(error => console.error('❌ Error adding today-only site:', error));
+  });
+}
+const newTodayOnlySiteInput = document.getElementById('newTodayOnlySiteInput');
+if (newTodayOnlySiteInput) {
+  newTodayOnlySiteInput.addEventListener('input', () => {
+    const message = document.getElementById('todayOnlySiteMessage');
+    if (message) {
+      message.textContent = '';
+      message.classList.remove('is-error');
+    }
+    updateTodayOnlySiteAutocomplete();
+  });
+  newTodayOnlySiteInput.addEventListener('keydown', event => {
+    if (event.key === 'Enter') {
+      event.preventDefault();
+      addTodayOnlySite();
+      return;
+    }
+
+    if (event.key === 'Tab' && newTodayOnlySiteInput.value.trim().length >= 2) {
+      const query = newTodayOnlySiteInput.value.trim().toLowerCase();
+      const suggestion = getRememberedTodayOnlySites()
+        .find(entry => entry.domain.startsWith(query))?.domain;
+
+      if (suggestion) {
+        event.preventDefault();
+        newTodayOnlySiteInput.value = suggestion;
+        addTodayOnlySite().catch(error => console.error('❌ Error adding suggested site:', error));
+      }
+    } else if (event.key === 'Escape') {
+      const suggestions = document.getElementById('todayOnlySiteSuggestions');
+      if (suggestions) suggestions.hidden = true;
+      todayOnlySiteHistoryBtn?.setAttribute('aria-expanded', 'false');
+    }
+  });
+}
+const todayOnlySiteHistoryBtn = document.getElementById('todayOnlySiteHistoryBtn');
+if (todayOnlySiteHistoryBtn) {
+  todayOnlySiteHistoryBtn.addEventListener('click', () => {
+    const suggestions = document.getElementById('todayOnlySiteSuggestions');
+    if (!suggestions.hidden) {
+      suggestions.hidden = true;
+      todayOnlySiteHistoryBtn.setAttribute('aria-expanded', 'false');
+    } else {
+      updateTodayOnlySiteAutocomplete(true);
+    }
+    newTodayOnlySiteInput?.focus();
+  });
+}
+const resetTodayOnlySitesBtn = document.getElementById('resetTodayOnlySitesBtn');
+if (resetTodayOnlySitesBtn) {
+  resetTodayOnlySitesBtn.addEventListener('click', clearTodayOnlySiteHistory);
+}
+document.addEventListener('click', event => {
+  const autocomplete = document.querySelector('.today-only-site-autocomplete');
+  if (autocomplete && !autocomplete.contains(event.target)) {
+    const suggestions = document.getElementById('todayOnlySiteSuggestions');
+    const historyButton = document.getElementById('todayOnlySiteHistoryBtn');
+    if (suggestions) suggestions.hidden = true;
+    if (historyButton) historyButton.setAttribute('aria-expanded', 'false');
+  }
+});
+
 // Sites (Whitelisted)
 const addWhitelistBtn = document.getElementById('addWhitelistBtn');
 if (addWhitelistBtn) {
@@ -4263,8 +4524,9 @@ function setupCollapsible(headerId, contentId) {
   
   const icon = header.querySelector('.collapse-icon');
   
-  header.addEventListener('click', () => {
+  header.addEventListener('click', (event) => {
     try {
+      if (event.target.closest('a')) return;
       if (!content) return;
       
     const isExpanded = content.style.display !== 'none';
@@ -4286,6 +4548,7 @@ setupCollapsible('blockedSitesHeader', 'blockedSitesContent');
 setupCollapsible('whitelistHeader', 'whitelistContent');
 setupCollapsible('nogoListHeader', 'nogoListContent');
 setupCollapsible('backlogHeader', 'backlogContent');
+setupCollapsible('settingsHeader', 'settingsContent');
 
 // Timeline history navigation (read-only browsing of the last 7 days)
 const timelinePrevBtn = document.getElementById('timelinePrev');

@@ -300,6 +300,16 @@ h1 {
   box-shadow: 3px 3px 0 rgba(0,0,0,0.2);
 }
 
+.older-goals-section {
+  margin-top: 12px;
+  padding-top: 10px;
+  border-top: 2px solid #999;
+}
+
+.older-goals-section .older-goals-header {
+  margin: 0;
+}
+
 /* Previous Day's Goals Section */
 .previous-goals-section {
   background: linear-gradient(to bottom, #fff8dc, #ffebcd);
@@ -334,6 +344,22 @@ h1 {
 
 .collapsible-header:hover {
   background: linear-gradient(to bottom, #eee, #ccc);
+}
+
+.settings-header {
+  display: flex;
+  align-items: center;
+}
+
+.settings-help {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 18px;
+  width: 18px;
+  font-size: 14px;
+  font-weight: bold;
 }
 
 .collapse-icon {
@@ -643,6 +669,131 @@ input[type="number"]:focus {
 
 .add-item input {
   flex: 1;
+}
+
+.today-only-site-autocomplete {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  background: #fff;
+}
+
+.today-only-site-autocomplete:focus-within {
+  background: #ffffcc;
+}
+
+.today-only-site-autocomplete input[type="text"] {
+  width: 100%;
+  box-sizing: border-box;
+  padding-right: 30px;
+  position: relative;
+  z-index: 3;
+  color: #000;
+  caret-color: #000;
+  background: transparent;
+}
+
+.today-only-site-autocomplete input[type="text"].has-completion {
+  color: transparent;
+}
+
+.today-only-site-autocomplete input[type="text"]:focus {
+  background: transparent;
+}
+
+.today-only-site-ghost {
+  position: absolute;
+  z-index: 2;
+  top: 3px;
+  right: 28px;
+  bottom: 3px;
+  left: 3px;
+  display: flex;
+  align-items: center;
+  overflow: hidden;
+  padding-left: 8px;
+  pointer-events: none;
+  white-space: pre;
+  font-family: "MS PGothic", monospace;
+  font-size: 12px;
+}
+
+.today-only-site-ghost-suffix {
+  color: #aaa;
+}
+
+.today-only-site-history-btn {
+  position: absolute;
+  z-index: 4;
+  top: 50%;
+  right: 5px;
+  transform: translateY(-50%);
+  padding: 2px;
+  border: 0;
+  background: transparent;
+  color: #333;
+  cursor: pointer;
+  font-size: 10px;
+}
+
+.today-only-site-history-btn:hover {
+  color: #000;
+  background: #ddd;
+}
+
+.today-only-site-suggestions {
+  position: absolute;
+  z-index: 5;
+  top: calc(100% + 2px);
+  right: 0;
+  left: 0;
+  max-height: 180px;
+  overflow-y: auto;
+  border: 2px solid #777;
+  background: #fff;
+  box-shadow: 2px 2px 0 rgba(0,0,0,0.25);
+}
+
+.today-only-site-suggestions[hidden] {
+  display: none;
+}
+
+.today-only-site-message {
+  min-height: 0;
+  margin-top: -8px;
+  color: #555;
+  font-size: 11px;
+}
+
+.today-only-site-message.is-error {
+  color: #b00020;
+}
+
+.today-only-site-message:empty {
+  display: none;
+}
+
+.today-only-site-suggestion {
+  display: block;
+  width: 100%;
+  padding: 6px 8px;
+  border: 0;
+  background: #fff;
+  color: #000;
+  cursor: pointer;
+  text-align: left;
+  font-family: "MS PGothic", monospace;
+  font-size: 12px;
+}
+
+.today-only-site-suggestion:hover,
+.today-only-site-suggestion:focus {
+  background: #ffffcc;
+  outline: none;
+}
+
+#resetTodayOnlySitesBtn {
+  width: 100%;
 }
 
 /* Lists */
