@@ -137,6 +137,7 @@ distraction_blocker/
 │       └── images/            # Challenge images (rickroll GIF, etc.)
 ├── scripts/
 │   ├── build.py               # Dev/prod build script
+│   ├── generate_store_preview.py # Screenshot-ready popup with local mock data
 │   ├── config.py              # Master blocklist & category config
 │   ├── update_vocab_csvs.py   # Vocabulary maintenance
 │   └── fix_arabic_transcriptions.py
